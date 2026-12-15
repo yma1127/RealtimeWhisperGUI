@@ -7,7 +7,9 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 import numpy as np
-import sounddevice as sd
+import pyaudiowpatch as pa
+from scipy.signal import resample_poly
+from math import gcd
 from faster_whisper import WhisperModel
 
 # ========================= ユーザー調整セクション =========================
@@ -57,27 +59,26 @@ def hard_wrap(text, width):
     return "\n".join(lines)
 
 
-def list_devices(input_side):
-    result = []
-    try:
-        apis = sd.query_hostapis()
-        for index, info in enumerate(sd.query_devices()):
-            key = "max_input_channels" if input_side else "max_output_channels"
-            if info.get(key, 0) > 0:
-                host = apis[info["hostapi"]]["name"]
-                result.append((f'{index}: {info["name"]} [{host}]', index))
-    except Exception:
-        pass
-    return result
-
-
 def to_mono(data):
     return (data.mean(axis=1) if data.ndim == 2 else data).astype(np.float32, copy=False)
 
 
-def downsample_48k_to_16k(data):
-    # 現行版の簡易間引き。再評価時に品質確認が必要。
-    return np.asarray(data, dtype=np.float32)[::3]
+def enumerate_devices(audio):
+    host = audio.get_host_api_info_by_type(pa.paWASAPI)
+    devices = [audio.get_device_info_by_index(i) for i in range(audio.get_device_count())]
+    inputs = [d for d in devices if d['hostApi'] == host['index'] and d['maxInputChannels'] > 0 and not d.get('isLoopbackDevice')]
+    outputs = [d for d in devices if d['hostApi'] == host['index'] and d.get('isLoopbackDevice') and d['maxInputChannels'] > 0]
+    default_out = None
+    try:
+        default_out = audio.get_default_wasapi_loopback()['index']
+    except Exception:
+        pass
+    return inputs, outputs, host['defaultInputDevice'], default_out
+
+
+def convert_audio(data, rate):
+    divisor = gcd(rate, SAMPLE_RATE)
+    return resample_poly(data, SAMPLE_RATE // divisor, rate // divisor).astype(np.float32)
 
 
 class AudioBuffer:
@@ -144,87 +145,123 @@ class TranscriberThread(threading.Thread):
 
 
 class DualRecorder:
-    """現行版を再現。mix は同期合成ではなく逐次追記（要再評価）。"""
-    def __init__(self, audio_buf, mic_device, out_device, level_queue, mode):
-        self.audio_buf = audio_buf
-        self.mic_device = mic_device
-        self.out_device = out_device
-        self.level_queue = level_queue
-        self.mode = mode
-        self.stream_mic = None
-        self.stream_loop = None
-        self.loop_tmp = np.zeros(0, dtype=np.float32)
-        self.lock = threading.Lock()
+    # Callback timestamps are mapped onto a shared monotonic clock.
+    def __init__(self, audio_buf, mic_device, out_device, level_queue, mode, audio):
+        self.audio_buf, self.level_queue, self.audio = audio_buf, level_queue, audio
+        self.devices = {'mic': mic_device, 'loop': out_device}
+        self.sources = ['mic', 'loop'] if mode == 'mix' else [mode]
+        self.streams = []
+        self.packets = queue.Queue()
+        self.errors = queue.Queue()
         self.running = threading.Event()
-        self.mixer_thread = None
+        self.thread = None
+        self.epoch = time.monotonic()
+        self.cursor = 0
+        self.pending = []
 
-    def update_level(self, data):
-        if data.size:
-            rms = float(np.sqrt(np.mean(np.square(data)) + 1e-12))
+    def callback(self, source, rate, channels):
+        def receive(raw, frames, info, status):
             try:
-                self.level_queue.put_nowait(min(100, int(rms * 500)))
-            except queue.Full:
-                pass
-
-    def mic_cb(self, indata, frames, time_info, status):
-        data = to_mono(indata)
-        self.audio_buf.append(data)
-        self.update_level(data)
-
-    def loop_cb(self, indata, frames, time_info, status):
-        with self.lock:
-            self.loop_tmp = np.concatenate([self.loop_tmp, to_mono(indata)])
-        if self.mode == "loop":
-            self.flush_loop()
-
-    def flush_loop(self):
-        with self.lock:
-            data = self.loop_tmp.copy()
-            self.loop_tmp = np.zeros(0, dtype=np.float32)
-        if data.size:
-            converted = downsample_48k_to_16k(data)
-            self.audio_buf.append(converted)
-            self.update_level(converted)
-
-    def mixer_loop(self):
-        while self.running.is_set():
-            time.sleep(0.05)
-            self.flush_loop()
+                now = time.monotonic()
+                adc = info.get('input_buffer_adc_time', 0)
+                current = info.get('current_time', 0)
+                offset = adc - current if adc and current else -frames / rate
+                if not -2 <= offset <= 0.1:
+                    offset = -frames / rate
+                start = round((now + offset - self.epoch) * SAMPLE_RATE)
+                data = np.frombuffer(raw, dtype=np.float32).reshape(-1, channels)
+                self.packets.put((source, start, rate, to_mono(data).copy()))
+                if status:
+                    self.errors.put(f'{source}: audio status {status}')
+                return (None, pa.paContinue)
+            except Exception as exc:
+                self.errors.put(str(exc))
+                return (None, pa.paAbort)
+        return receive
 
     def start(self):
-        if self.mode in ("mic", "mix"):
-            self.stream_mic = sd.InputStream(samplerate=SAMPLE_RATE, channels=CHANNELS,
-                                             dtype=DTYPE, callback=self.mic_cb,
-                                             blocksize=0, device=self.mic_device)
-            self.stream_mic.start()
-        if self.mode in ("loop", "mix"):
-            # 注意: sounddevice 0.5.2 の WasapiSettings に loopback 引数はない。
-            # 以下は直近提示版の動作を再現した未修正箇所。
-            settings = sd.WasapiSettings(loopback=True)
-            self.stream_loop = sd.InputStream(samplerate=LOOPBACK_RATE, channels=2,
-                                              dtype=DTYPE, callback=self.loop_cb,
-                                              blocksize=0, device=self.out_device,
-                                              extra_settings=settings)
-            self.stream_loop.start()
-        if self.mode == "mix":
+        try:
+            for source in self.sources:
+                index = self.devices[source]
+                if index is None:
+                    raise RuntimeError(f'{source}: デバイス未選択')
+                d = self.audio.get_device_info_by_index(index)
+                if d['maxInputChannels'] <= 0 or bool(d.get('isLoopbackDevice')) != (source == 'loop'):
+                    raise RuntimeError(f'{source}: 入力種別が不正です')
+                rate = int(d['defaultSampleRate'])
+                channels = int(d['maxInputChannels'])
+                try:
+                    stream = self.audio.open(format=pa.paFloat32, channels=channels, rate=rate,
+                        input=True, input_device_index=index, frames_per_buffer=max(128, rate//20),
+                        stream_callback=self.callback(source, rate, channels), start=False)
+                except Exception as exc:
+                    raise RuntimeError(f'{source}: {d["name"]} / {rate}Hz / {channels}ch: {exc}') from exc
+                self.streams.append(stream)
+            self.epoch = time.monotonic()
+            for stream in self.streams:
+                stream.start_stream()
             self.running.set()
-            self.mixer_thread = threading.Thread(target=self.mixer_loop, daemon=True)
-            self.mixer_thread.start()
+            self.thread = threading.Thread(target=self.mix_loop, daemon=True)
+            self.thread.start()
+        except Exception:
+            self.stop()
+            raise
+
+    def drain(self):
+        while True:
+            try:
+                source, start, rate, data = self.packets.get_nowait()
+            except queue.Empty:
+                break
+            self.pending.append((source, start, convert_audio(data, rate)))
+
+    def emit(self, end):
+        if end <= self.cursor:
+            return
+        tracks = {source: np.zeros(end-self.cursor, dtype=np.float32) for source in self.sources}
+        remaining = []
+        for source, start, data in self.pending:
+            left, right = max(start, self.cursor), min(start+len(data), end)
+            if right > left:
+                tracks[source][left-self.cursor:right-self.cursor] = data[left-start:right-start]
+            if start+len(data) > end:
+                remaining.append((source, start, data))
+        self.pending = remaining
+        mixed = np.clip(sum(tracks.values()), -1, 1)
+        self.audio_buf.append(mixed)
+        levels = {k: min(100, int(np.sqrt(np.mean(v*v))*500)) for k,v in tracks.items()}
+        try:
+            self.level_queue.put_nowait(levels)
+        except queue.Full:
+            pass
+        self.cursor = end
+
+    def mix_loop(self):
+        try:
+            while self.running.is_set():
+                self.drain()
+                self.emit(max(0, int((time.monotonic()-self.epoch-0.5)*SAMPLE_RATE)))
+                time.sleep(0.05)
+            self.drain()
+            self.emit(max([self.cursor]+[start+len(data) for _,start,data in self.pending]))
+        except Exception as exc:
+            self.errors.put(str(exc))
 
     def stop(self):
+        for stream in self.streams:
+            try:
+                stream.stop_stream()
+            except Exception:
+                pass
+            try:
+                stream.close()
+            except Exception:
+                pass
+        self.streams.clear()
         self.running.clear()
-        if self.mixer_thread is not None:
-            self.mixer_thread.join(timeout=0.5)
-            self.mixer_thread = None
-        for name in ("stream_mic", "stream_loop"):
-            stream = getattr(self, name)
-            if stream is not None:
-                try:
-                    stream.stop()
-                    stream.close()
-                except Exception:
-                    pass
-                setattr(self, name, None)
+        if self.thread:
+            self.thread.join()
+            self.thread = None
 
 
 class App(tk.Tk):
@@ -233,6 +270,11 @@ class App(tk.Tk):
         self.title("リアルタイム文字起こし（Whisper / オフライン）")
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.is_recording = False
+        self.audio = None
+        self.testing = False
+        self.test_audio = None
+        self.test_timer = None
+        self.playing = False
         self.model = None
         self.model_loaded_size = ""
         self.model_loaded_path = ""
@@ -290,17 +332,35 @@ class App(tk.Tk):
 
         devices = ttk.Frame(root)
         devices.pack(fill="x", pady=4)
-        ttk.Label(devices, text="マイク:").pack(side="left")
-        self.device_box = ttk.Combobox(devices, state="readonly", width=35)
-        self.device_box.pack(side="left", padx=5)
-        ttk.Button(devices, text="再取得", command=self.refresh_devices).pack(side="left", padx=3)
-        ttk.Label(devices, text="入力ソース:").pack(side="left", padx=(8, 2))
+        self.device_controls = []
+        for source, label in (("mic", "マイク:"), ("loop", "ループバック対象:")):
+            row = ttk.Frame(devices)
+            row.pack(fill="x", pady=2)
+            ttk.Label(row, text=label, width=19).pack(side="left")
+            box = ttk.Combobox(row, state="readonly", width=65)
+            box.pack(side="left", fill="x", expand=True, padx=5)
+            setattr(self, "device_box" if source == "mic" else "out_device_box", box)
+            refresh = ttk.Button(row, text="再取得", command=self.refresh_devices)
+            refresh.pack(side="left")
+            test = ttk.Button(row, text="音声テスト", command=lambda m=source: self.start_test(m))
+            test.pack(side="left")
+            self.device_controls.extend([box, refresh, test])
+        row = ttk.Frame(devices)
+        row.pack(fill="x")
+        ttk.Label(row, text="入力ソース:").pack(side="left")
         for label, value in (("マイク", "mic"), ("ループバック", "loop"), ("ミックス", "mix")):
-            ttk.Radiobutton(devices, text=label, value=value, variable=self.source_var).pack(side="left")
-        ttk.Label(devices, text="ループバック対象:").pack(side="left", padx=(8, 2))
-        self.out_device_box = ttk.Combobox(devices, state="readonly", width=35)
-        self.out_device_box.pack(side="left", padx=5)
-        ttk.Button(devices, text="再取得", command=self.refresh_devices).pack(side="left")
+            radio = ttk.Radiobutton(row, text=label, value=value, variable=self.source_var)
+            radio.pack(side="left")
+            self.device_controls.append(radio)
+        test = ttk.Button(row, text="選択モードテスト", command=lambda: self.start_test(self.source_var.get()))
+        test.pack(side="left")
+        self.device_controls.append(test)
+        self.test_stop = ttk.Button(row, text="テスト停止", command=self.stop_test, state="disabled")
+        self.test_stop.pack(side="left")
+        self.test_play = ttk.Button(row, text="取得音声を再生", command=self.play_test, state="disabled")
+        self.test_play.pack(side="left")
+        self.audio_status = ttk.Label(devices, text="音声状態: 未確認")
+        self.audio_status.pack(fill="x")
 
         bottom = ttk.Frame(root)
         bottom.pack(fill="both", expand=True, pady=4)
@@ -326,18 +386,117 @@ class App(tk.Tk):
         self.bind_all("<Control-s>", lambda e: self.on_save())
 
     def refresh_devices(self):
-        for box, input_side in ((self.device_box, True), (self.out_device_box, False)):
-            labels = [item[0] for item in list_devices(input_side)]
-            previous = box.get()
-            box["values"] = labels
-            box.set(previous if previous in labels else (labels[0] if labels else ""))
+        if self.is_recording or self.testing or self.playing:
+            return
+        previous = [box.get().partition(': ')[2] for box in (self.device_box, self.out_device_box)]
+        try:
+            if self.audio is not None:
+                self.audio.terminate()
+            self.audio = None
+            self.audio = pa.PyAudio()
+            inputs, outputs, default_in, default_out = enumerate_devices(self.audio)
+            for box, devices, default, old in zip((self.device_box,self.out_device_box), (inputs,outputs), (default_in,default_out), previous):
+                labels = [f'{d["index"]}: {d["name"]} [WASAPI]' for d in devices]
+                box['values'] = labels
+                matches = [x for x in labels if x.partition(': ')[2] == old]
+                defaults = [x for x in labels if x.startswith(f'{default}: ')]
+                box.set(matches[0] if len(matches)==1 else (defaults or labels or [''])[0])
+            self.audio_status.config(text=f'再取得完了: マイク {len(inputs)} / ループバック {len(outputs)}')
+        except Exception as exc:
+            for box in (self.device_box,self.out_device_box):
+                box['values'] = []
+                box.set('')
+            self.audio_status.config(text=f'取得失敗: {exc}')
 
     @staticmethod
     def selected_index(box):
         try:
-            return int(box.get().split(":", 1)[0])
+            return int(box.get().split(':',1)[0])
         except (ValueError, IndexError):
             return None
+
+    def set_busy(self, busy):
+        for widget in self.device_controls:
+            widget.config(state='disabled' if busy else ('readonly' if isinstance(widget, ttk.Combobox) else 'normal'))
+        self.btn_start.config(state='disabled' if busy else 'normal')
+        self.test_play.config(state='normal' if not busy and self.test_audio is not None else 'disabled')
+
+    def new_recorder(self, mode):
+        if self.audio is None:
+            raise RuntimeError('デバイス再取得を実行してください')
+        self.audio_buf.clear()
+        self.last_audio_error = ""
+        while not self.level_queue.empty():
+            self.level_queue.get_nowait()
+        return DualRecorder(self.audio_buf, self.selected_index(self.device_box), self.selected_index(self.out_device_box), self.level_queue, mode, self.audio)
+
+    def start_test(self, mode):
+        if self.is_recording or self.testing or self.playing:
+            return
+        self.test_audio = None
+        try:
+            self.recorder = self.new_recorder(mode)
+            self.recorder.start()
+        except Exception as exc:
+            self.recorder = None
+            self.audio_status.config(text=f'テスト失敗: {exc}')
+            messagebox.showerror('音声テスト', str(exc))
+            return
+        self.testing = True
+        self.set_busy(True)
+        self.test_stop.config(state='normal')
+        self.audio_status.config(text='音声テスト中（最大10秒）: 発話またはPC音声を再生してください')
+        self.test_timer = self.after(10000, self.stop_test)
+
+    def stop_test(self):
+        if not self.testing:
+            return
+        if self.test_timer:
+            self.after_cancel(self.test_timer)
+            self.test_timer = None
+        self.recorder.stop()
+        errors = [self.last_audio_error] if self.last_audio_error else []
+        while not self.recorder.errors.empty():
+            errors.append(self.recorder.errors.get_nowait())
+        self.recorder = None
+        self.testing = False
+        with self.audio_buf.lock:
+            data = self.audio_buf.buf.copy()
+        self.test_audio = data if data.size else None
+        peak = float(np.max(np.abs(data))) if data.size else 0
+        self.audio_status.config(text=f'テスト終了: {len(data)/SAMPLE_RATE:.1f}秒 / peak={peak:.4f} / ' + ('音声信号あり' if peak > .001 else '音声信号なし') + (' / '+errors[-1] if errors else ''))
+        self.test_stop.config(state='disabled')
+        self.set_busy(False)
+
+    def play_test(self):
+        if self.test_audio is None or self.testing or self.is_recording or self.playing:
+            return
+        self.playing = True
+        self.set_busy(True)
+        data = self.test_audio.copy()
+        def play():
+            stream = None
+            try:
+                d = self.audio.get_default_output_device_info()
+                rate = int(d['defaultSampleRate'])
+                divisor = gcd(rate, SAMPLE_RATE)
+                samples = resample_poly(data, rate//divisor, SAMPLE_RATE//divisor).astype(np.float32)
+                channels = min(2, int(d['maxOutputChannels']))
+                stream = self.audio.open(format=pa.paFloat32, channels=channels, rate=rate, output=True, output_device_index=d['index'])
+                stream.write(np.repeat(samples[:,None], channels, axis=1).tobytes())
+                result = '再生終了'
+            except Exception as exc:
+                result = f'再生失敗: {exc}'
+            finally:
+                if stream:
+                    try:
+                        stream.close()
+                    except Exception as exc:
+                        result = f'再生終了処理失敗: {exc}'
+                self.play_result.put(result)
+        self.play_result = queue.Queue()
+        threading.Thread(target=play, daemon=True).start()
+        self.audio_status.config(text='テスト音声再生中（既定スピーカー）')
 
     def model_candidates(self, size):
         size = "large-v3" if size == "large" else size
@@ -349,7 +508,7 @@ class App(tk.Tk):
         if not path or not os.path.isdir(path):
             return None
         try:
-            return WhisperModel(path, device="cpu", compute_type="int8")
+            return WhisperModel(path, device="cpu", compute_type="int8", local_files_only=True)
         except Exception:
             return None
 
@@ -390,7 +549,7 @@ class App(tk.Tk):
             self.model_dir_var.set(directory)
 
     def on_start(self):
-        if self.is_recording:
+        if self.is_recording or self.testing or self.playing or (self.worker and self.worker.is_alive()):
             return
         if self.model is None:
             self.load_model()
@@ -398,36 +557,14 @@ class App(tk.Tk):
             messagebox.showerror("モデル", "モデルが読み込めません。")
             return
         mode = self.source_var.get()
-        mic_index = self.selected_index(self.device_box)
-        out_index = self.selected_index(self.out_device_box)
-        if mode in ("loop", "mix") and out_index is not None:
-            info = sd.query_devices(out_index)
-            host = sd.query_hostapis()[info["hostapi"]]["name"]
-            if host != "Windows WASAPI":
-                messagebox.showwarning("デバイス", "Windows WASAPI の出力デバイスを選択してください。")
-                return
-        self.audio_buf.clear()
         try:
-            self.recorder = DualRecorder(self.audio_buf, mic_index, out_index, self.level_queue, mode)
+            self.recorder = self.new_recorder(mode)
             self.recorder.start()
         except Exception as exc:
-            if self.recorder:
-                self.recorder.stop()
             self.recorder = None
-            if mode not in ("loop", "mix"):
-                messagebox.showerror("録音開始失敗", str(exc))
-                return
-            messagebox.showwarning("ループバック初期化失敗", f"{exc}\nマイクのみで再試行します。")
-            self.source_var.set("mic")
-            try:
-                self.recorder = DualRecorder(self.audio_buf, mic_index, None, self.level_queue, "mic")
-                self.recorder.start()
-            except Exception as mic_exc:
-                if self.recorder:
-                    self.recorder.stop()
-                self.recorder = None
-                messagebox.showerror("録音開始失敗", str(mic_exc))
-                return
+            messagebox.showerror('録音開始失敗', str(exc))
+            return
+        self.set_busy(True)
         self.is_recording = True
         self.btn_start.config(state="disabled")
         self.btn_stop.config(state="normal")
@@ -450,8 +587,9 @@ class App(tk.Tk):
             self.recorder = None
         if self.worker:
             self.worker.stop()
+            self.worker.join()
             self.worker = None
-        self.btn_start.config(state="normal")
+        self.set_busy(False)
         self.btn_stop.config(state="disabled")
         self.text.insert("end", "[情報] 停止しました\n")
         self.text.see("end")
@@ -470,11 +608,26 @@ class App(tk.Tk):
     def poll_level(self):
         try:
             while True:
-                value = self.level_queue.get_nowait()
-                self.level_bar["value"] = value
+                levels = self.level_queue.get_nowait()
+                value = max(levels.values(), default=0)
+                self.level_bar['value'] = value
                 self.level_label.config(text=str(value))
+                if self.testing or self.is_recording:
+                    self.audio_status.config(text=' / '.join(f'{k}: {v}' for k,v in levels.items()))
         except queue.Empty:
             pass
+        if self.recorder and not self.recorder.errors.empty():
+            error = self.recorder.errors.get_nowait()
+            self.audio_status.config(text=f'音声取得警告: {error}')
+            self.last_audio_error = error
+        if self.playing:
+            try:
+                result = self.play_result.get_nowait()
+                self.playing = False
+                self.set_busy(False)
+                self.audio_status.config(text=result)
+            except queue.Empty:
+                pass
         self.after(50, self.poll_level)
 
     def on_copy(self):
@@ -513,7 +666,13 @@ class App(tk.Tk):
         self.state("zoomed")
 
     def on_close(self):
+        if self.playing:
+            messagebox.showwarning("再生中", "再生終了後に閉じてください。")
+            return
+        self.stop_test()
         self.on_stop()
+        if self.audio is not None:
+            self.audio.terminate()
         self.destroy()
 
 

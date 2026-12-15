@@ -28,7 +28,7 @@ if errorlevel 1 goto :fail
 if errorlevel 1 goto :fail
 ".venv\Scripts\python.exe" -m pip check
 if errorlevel 1 goto :fail
-".venv\Scripts\python.exe" -c "import tkinter, numpy, sounddevice, faster_whisper, ctranslate2, PyInstaller; print('[OK] Imports')"
+".venv\Scripts\python.exe" -c "import tkinter, numpy, pyaudiowpatch, scipy, faster_whisper, ctranslate2, PyInstaller; print('[OK] Imports')"
 if errorlevel 1 goto :fail
 echo [OK] Setup completed.
 pause

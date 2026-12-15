@@ -174,5 +174,93 @@
         "lf_only": 4
       }
     }
+  },
+  "AudioRevision1": {
+    "zip": "RealtimeWhisperGUI_AudioRevision1.zip",
+    "bytes": 12224,
+    "sha256": "b6c10f845f612fcc9b96d8aa4779262a105d8f296c5a2276ea4bbaeb9913bd79",
+    "git_blob_sha1": "f3cee972e2634ac68d2446d881289b909b8b60a2",
+    "files": {
+      "01_SETUP.bat": {
+        "bytes": 1269,
+        "sha256": "f3d5bd3516884bfc38f8062154b416fd86a404552662b712263d770942e2a112",
+        "git_blob_sha1": "02eba30a947bfe4e93605e818c46c16d3579a523",
+        "zip_path": "RealtimeWhisperGUI_AudioRevision1/01_SETUP.bat",
+        "zip_utf8_flag": false,
+        "utf8_bom": false,
+        "crlf": 39,
+        "lf_only": 0
+      },
+      "02_RUN_PY.bat": {
+        "bytes": 273,
+        "sha256": "939104b35d9e8a75d4fd509a341627a1cf51c4ce6e41fd949cda187a55a2627b",
+        "git_blob_sha1": "37aa96810b8bc9053d0a4d10ebbc52a0d68979f5",
+        "zip_path": "RealtimeWhisperGUI_AudioRevision1/02_RUN_PY.bat",
+        "zip_utf8_flag": false,
+        "utf8_bom": false,
+        "crlf": 13,
+        "lf_only": 0
+      },
+      "03_BUILD_EXE.bat": {
+        "bytes": 495,
+        "sha256": "d43f30534b0ca66e2651f8233191575a585aefb3098d2db37dbe87783ac675eb",
+        "git_blob_sha1": "6c2f5eabee729b73e30ea9aca1097be37ff92d63",
+        "zip_path": "RealtimeWhisperGUI_AudioRevision1/03_BUILD_EXE.bat",
+        "zip_utf8_flag": false,
+        "utf8_bom": false,
+        "crlf": 16,
+        "lf_only": 0
+      },
+      "04_BUILD_DEBUG_EXE.bat": {
+        "bytes": 512,
+        "sha256": "85c41d96408c14d191d135ee917a054d083dbd339932e684e3cb6d39dd91f3c5",
+        "git_blob_sha1": "122ac141811d6254108896a0d246a7707566589f",
+        "zip_path": "RealtimeWhisperGUI_AudioRevision1/04_BUILD_DEBUG_EXE.bat",
+        "zip_utf8_flag": false,
+        "utf8_bom": false,
+        "crlf": 16,
+        "lf_only": 0
+      },
+      "05_CHECK_ENV.bat": {
+        "bytes": 709,
+        "sha256": "1a5c92b8efe9745d29ce1a5b54b1aa83e6784cb0b485a355ca3281d73d1b722f",
+        "git_blob_sha1": "a3299aef393f4fd2fe7e37f86c9922abc8edf6e3",
+        "zip_path": "RealtimeWhisperGUI_AudioRevision1/05_CHECK_ENV.bat",
+        "zip_utf8_flag": false,
+        "utf8_bom": false,
+        "crlf": 18,
+        "lf_only": 0
+      },
+      "README.txt": {
+        "bytes": 1632,
+        "sha256": "540edf619887593bb435ce61775b498b0ae93902f85319c4932379ba0d75ff9b",
+        "git_blob_sha1": "38f70422e10cce3a4163ea2c113223544b814946",
+        "zip_path": "RealtimeWhisperGUI_AudioRevision1/README.txt",
+        "zip_utf8_flag": false,
+        "utf8_bom": false,
+        "crlf": 0,
+        "lf_only": 21
+      },
+      "realtime_whisper_gui.py": {
+        "bytes": 29191,
+        "sha256": "477217ab58d089023fb1bfa403cfd105ade13330e3ff9a925a11bfdde8e40d98",
+        "git_blob_sha1": "624ebb424fe74fb5f6976a08222ca347b9d500ab",
+        "zip_path": "RealtimeWhisperGUI_AudioRevision1/realtime_whisper_gui.py",
+        "zip_utf8_flag": false,
+        "utf8_bom": false,
+        "crlf": 0,
+        "lf_only": 680
+      },
+      "requirements.txt": {
+        "bytes": 100,
+        "sha256": "bf7fb2511b3c5fd0dfd0e703ef713b6e8ea202b35c851431314e3720130f534f",
+        "git_blob_sha1": "8a62ef5a959b8c84ecf35eea831362fa5d68bfff",
+        "zip_path": "RealtimeWhisperGUI_AudioRevision1/requirements.txt",
+        "zip_utf8_flag": false,
+        "utf8_bom": false,
+        "crlf": 0,
+        "lf_only": 5
+      }
+    }
   }
 }

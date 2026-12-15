@@ -1,6 +1,6 @@
 # RealtimeWhisperGUI 配布履歴
 
-このコミットの配布版は **Setup_Build_Python312** です。各版を配布順に1コミットずつ記録し、版名をタグ名に使用します。登録時のコミット日時は配布日を示しません。
+このコミットの配布版は **AudioRevision1** です。各版を配布順に1コミットずつ記録し、版名をタグ名に使用します。登録時のコミット日時は配布日を示しません。
 
 ## 原本ZIPの照合値
 
@@ -8,6 +8,7 @@
 |---|---|---:|---|
 | `Setup_Build` | [RealtimeWhisperGUI_Setup_Build.zip](distributions/RealtimeWhisperGUI_Setup_Build.zip) | 10,965 | `ae8403e5897df75102beab87d2f9fa8c287c99cad54e7daee6bfa9beabdb9242` |
 | `Setup_Build_Python312` | [RealtimeWhisperGUI_Setup_Build_Python312.zip](distributions/RealtimeWhisperGUI_Setup_Build_Python312.zip) | 10,732 | `87135906630ff5fffc51ae66b931c858f81ec21712f73c000a31666a58c5b7c1` |
+| `AudioRevision1` | [RealtimeWhisperGUI_AudioRevision1.zip](distributions/RealtimeWhisperGUI_AudioRevision1.zip) | 12,224 | `b6c10f845f612fcc9b96d8aa4779262a105d8f296c5a2276ea4bbaeb9913bd79` |
 
 ## 各版の内容
 
@@ -18,6 +19,10 @@
 ### Setup_Build_Python312
 
 Python 3.12 をセットアップの候補に追加。64ビット環境、依存関係、インポートを確認する処理を追加。変更は 01_SETUP.bat と配布READMEの2点。Python本体は初版と同一。
+
+### AudioRevision1
+
+音声取得を PyAudioWPatch（WASAPI）に変更。SciPy によるリサンプリング、デバイスの再取得、入力テストと再生、ミックス処理を実装。前版から8点が変化し、02_RUN_PY.bat の差分は改行のみ。
 
 ## ファイル名と照合方法
 
