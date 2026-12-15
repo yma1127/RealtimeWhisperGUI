@@ -2,11 +2,11 @@
 
 Windows向けのリアルタイム文字起こしアプリです。ローカルに配置した音声認識モデルを使用します。
 
-**履歴版　Setup_Build**　[配布ZIPの原本](distributions/RealtimeWhisperGUI_Setup_Build.zip) ・ [版履歴とSHA-256](VERSION_HISTORY.md)
+**履歴版　Setup_Build_Python312**　[配布ZIPの原本](distributions/RealtimeWhisperGUI_Setup_Build_Python312.zip) ・ [版履歴とSHA-256](VERSION_HISTORY.md)
 
-初回セットアップ、環境確認、Python起動、通常版とデバッグ版のEXE作成用バッチを収録。音声取得には sounddevice 0.5.2 を使用。
+Python 3.12 をセットアップの候補に追加。64ビット環境、依存関係、インポートを確認する処理を追加。変更は 01_SETUP.bat と配布READMEの2点。Python本体は初版と同一。
 
-この履歴版のセットアップ手順と制約は[配布時の手順書](README_初回セットアップ.txt)に記載しています。現在の採用状況は [main](https://github.com/yma1127/RealtimeWhisperGUI/tree/main) で確認できます。
+この履歴版のセットアップ手順と制約は[配布時の手順書](README_σê¥σ¢₧πé╗πââπâêπéóπââπâù.txt)に記載しています。現在の採用状況は [main](https://github.com/yma1127/RealtimeWhisperGUI/tree/main) で確認できます。
 
 ## 配布物と管理ファイル
 

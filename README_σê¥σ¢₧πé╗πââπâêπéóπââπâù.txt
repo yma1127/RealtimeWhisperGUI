@@ -1,4 +1,4 @@
-RealtimeWhisperGUI - 初回セットアップからEXE作成まで
+﻿RealtimeWhisperGUI - 初回セットアップからEXE作成まで
 =================================================
 
 【位置付け】
@@ -12,7 +12,7 @@ RealtimeWhisperGUI - 初回セットアップからEXE作成まで
 
 【対応環境】
 - Windows 10/11 64bit
-- Python 3.10 または 3.11 64bit （新規セットアップ推奨）
+- Python 3.10 / 3.11 / 3.12 64bit（3.12実機導入未検証）
 - インターネット接続（初回pipパッケージ導入時のみ）
 - Windows上でEXEをビルドしてください。
 
@@ -24,7 +24,7 @@ C:\whisper\models\large-v3\config.json
 config.jsonだけでなく各モデルの重み・tokenizer等の一式が必要です。
 
 【手順】
-1. Python 3.10/3.11 (64bit) をインストール（Python Launcherも有効にする）。
+1. Python 3.10/3.11/3.12 (64bit) を用意（既存環境を利用可能）。
 2. ZIPを任意のフォルダに展開する（例 C:\RealtimeWhisperGUI）。
 3. 01_SETUP.bat を実行。仮想環境 .venv を作成し依存関係をインストール。
 4. 05_CHECK_ENV.bat を実行しライブラリとモデル配置を確認。
