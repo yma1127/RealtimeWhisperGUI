@@ -28,6 +28,7 @@ ENDING_PHRASES = [
     "しましょう", "しませんか", "いただきます",
     # ←ここに追加。語尾はカンマ区切り。例: "お願いします", "承知しました",
 ]
+MODEL_CHOICES = ("base", "small", "medium", "large-v3", "large-v3-turbo", "kotoba-whisper")
 HARD_WRAP_WIDTH_DEFAULT = 100
 # ========================================================================
 
@@ -286,6 +287,8 @@ class App(tk.Tk):
         self.worker = None
         self.model_var = tk.StringVar(value="small")
         self.model_dir_var = tk.StringVar(value="")
+        self.loaded_request = None
+        self.model_errors = []
         self.encoding_var = tk.StringVar(value="cp932")
         self.hard_wrap_var = tk.BooleanVar(value=True)
         self.hard_wrap_width_var = tk.IntVar(value=100)
@@ -311,8 +314,10 @@ class App(tk.Tk):
         modelbar = ttk.Frame(root)
         modelbar.pack(fill="x", pady=4)
         ttk.Label(modelbar, text="モデルサイズ:").pack(side="left")
-        ttk.Combobox(modelbar, textvariable=self.model_var, state="readonly", width=12,
-                     values=["base", "small", "medium", "large-v3"]).pack(side="left", padx=6)
+        self.model_box = ttk.Combobox(modelbar, textvariable=self.model_var, state="readonly", width=20,
+                     values=MODEL_CHOICES)
+        self.model_box.pack(side="left", padx=6)
+        self.model_box.bind("<<ComboboxSelected>>", self.on_model_selected)
         ttk.Label(modelbar, text="モデルフォルダ:").pack(side="left")
         ttk.Entry(modelbar, textvariable=self.model_dir_var, width=42).pack(side="left", padx=6)
         ttk.Button(modelbar, text="参照", command=self.on_browse_model_dir).pack(side="left", padx=4)
@@ -498,6 +503,10 @@ class App(tk.Tk):
         threading.Thread(target=play, daemon=True).start()
         self.audio_status.config(text='テスト音声再生中（既定スピーカー）')
 
+    def on_model_selected(self, event=None):
+        self.model_dir_var.set("")
+        self.model_status.config(text="モデル状態: 選択変更（次回録音開始時に読込） | 使用中: " + (self.model_loaded_path or "未ロード"))
+
     def model_candidates(self, size):
         size = "large-v3" if size == "large" else size
         return [os.path.join(os.path.dirname(os.path.abspath(__file__)), size),
@@ -509,11 +518,15 @@ class App(tk.Tk):
             return None
         try:
             return WhisperModel(path, device="cpu", compute_type="int8", local_files_only=True)
-        except Exception:
+        except Exception as exc:
+            self.model_errors.append(f"{path}: {exc}")
             return None
 
     def load_model(self):
         wanted = self.model_var.get()
+        self.model_errors = []
+        self.model = None
+        self.loaded_request = None
         candidates = []
         if self.model_dir_var.get().strip():
             candidates.append((self.model_dir_var.get().strip(), "user", wanted))
@@ -524,15 +537,21 @@ class App(tk.Tk):
             model = self.try_load_model(path)
             if model is not None:
                 self.model = model
-                self.model_loaded_size = size
-                self.model_loaded_path = path
+                self.model_loaded_size = size if origin != "user" else "任意指定（種類未検証）"
+                self.model_loaded_path = os.path.abspath(path)
                 self.model_fallback = origin
-                self.model_status.config(text=f"モデル状態: {origin} | size={size} | path={path}")
+                self.model_dir_var.set(self.model_loaded_path)
+                if origin == "small":
+                    self.model_var.set("small")
+                    messagebox.showwarning("モデル", f"{wanted} の読込に失敗したため small を使用します。\n" + "\n".join(self.model_errors))
+                self.loaded_request = (self.model_var.get(), self.model_dir_var.get().strip())
+                self.model_status.config(text=f"モデル状態: {origin} | size={self.model_loaded_size} | path={self.model_loaded_path}")
                 return
         self.model = None
         self.model_loaded_size = ""
         self.model_loaded_path = ""
         self.model_fallback = ""
+        self.model_dir_var.set("")
         self.model_status.config(text="モデル状態: 読込失敗")
 
     def on_reload_model(self):
@@ -541,7 +560,7 @@ class App(tk.Tk):
             return
         self.load_model()
         if self.model is None:
-            messagebox.showerror("モデル", "モデルを読み込めませんでした。")
+            messagebox.showerror("モデル", "モデルを読み込めませんでした。\n" + "\n".join(self.model_errors))
 
     def on_browse_model_dir(self):
         directory = filedialog.askdirectory(title="CTranslate2 モデルフォルダを選択")
@@ -551,10 +570,10 @@ class App(tk.Tk):
     def on_start(self):
         if self.is_recording or self.testing or self.playing or (self.worker and self.worker.is_alive()):
             return
-        if self.model is None:
+        if self.model is None or self.loaded_request != (self.model_var.get(), self.model_dir_var.get().strip()):
             self.load_model()
         if self.model is None:
-            messagebox.showerror("モデル", "モデルが読み込めません。")
+            messagebox.showerror("モデル", "モデルが読み込めません。\n" + "\n".join(self.model_errors))
             return
         mode = self.source_var.get()
         try:

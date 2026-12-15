@@ -2,11 +2,22 @@
 
 Windows向けのリアルタイム文字起こしアプリです。ローカルに配置した音声認識モデルを使用します。
 
-**履歴版　AudioRevision1**　[配布ZIPの原本](distributions/RealtimeWhisperGUI_AudioRevision1.zip) ・ [版履歴とSHA-256](VERSION_HISTORY.md)
+**採用版　AudioRevision2（2026年12月16日）**　[配布ZIPの原本](distributions/RealtimeWhisperGUI_AudioRevision2.zip) ・ [版履歴とSHA-256](VERSION_HISTORY.md)
 
-音声取得を PyAudioWPatch（WASAPI）に変更。SciPy によるリサンプリング、デバイスの再取得、入力テストと再生、ミックス処理を実装。前版から8点が変化し、02_RUN_PY.bat の差分は改行のみ。
+## Windowsでの起動
 
-この履歴版のセットアップ手順と制約は[配布時の手順書](README.txt)に記載しています。現在の採用状況は [main](https://github.com/yma1127/RealtimeWhisperGUI/tree/main) で確認できます。
+1. Python 3.10、3.11、3.12 のいずれかの64ビット版と Python Launcher を用意します。初回の依存関係の取得にはネット接続が必要です。
+2. 配布ZIPを展開し、`01_SETUP.bat` を実行します。
+3. 使用するモデル一式を `C:\whisper\models` 以下のモデル名のフォルダに配置します。アプリの「参照」でも指定できます。モデルは同梱していません。
+4. `05_CHECK_ENV.bat` で環境を確認し、`02_RUN_PY.bat` で起動します。入力デバイスを選び、音声テスト後に録音を開始してください。
+
+環境確認バッチは各モデルの `config.json` の有無を調べます。実際の使用には重みファイルなどを含むモデル一式が必要です。詳細は[配布時の手順書](README.txt)を参照してください。
+
+## 実機検証の範囲
+
+2026年12月16日、利用者が **large-v3-turbo** と **kotoba-whisper** でそれぞれ文字起こしに成功したことを確認し、AudioRevision2 を採用。配布時の README.txt には当時の「評価候補」「追加モデル未検証」の記載が残っています。採用後の判断はこの記録を参照してください。
+
+全音声デバイスとの互換性、マイクとループバックの同期精度、ミックス音声の欠落・エコー、EXEのビルドと実行、その他の既存機能の回帰は未検証です。
 
 ## 配布物と管理ファイル
 

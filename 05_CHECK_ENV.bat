@@ -12,7 +12,7 @@ if errorlevel 1 (
  pause
  exit /b 1
 )
-for %%M in (small medium large-v3) do (
+for %%M in (small medium large-v3 large-v3-turbo kotoba-whisper) do (
  if exist "C:\whisper\models\%%M\config.json" (echo [OK] C:\whisper\models\%%M\config.json) else (echo [MISSING] C:\whisper\models\%%M\config.json)
 )
 pause
