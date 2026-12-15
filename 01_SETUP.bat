@@ -1,39 +1,33 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if errorlevel 1 goto :fail
-if exist ".venv\Scripts\python.exe" goto :install
+chcp 65001 >nul
 where py >nul 2>&1
-if errorlevel 1 goto :missing
-for %%V in (3.11 3.10 3.12) do (
-  py -%%V -c "import struct, venv, ensurepip; assert struct.calcsize('P') == 8" >nul 2>&1
-  if not errorlevel 1 (
-    set "PY=py -%%V"
-    goto :create
+if errorlevel 1 (
+  echo [ERROR] Python launcher 'py' not found. Install Python 3.10 or 3.11 for Windows and enable the launcher.
+  pause
+  exit /b 1
+)
+py -3.11 --version >nul 2>&1
+if not errorlevel 1 (set "PY=py -3.11") else (
+  py -3.10 --version >nul 2>&1
+  if not errorlevel 1 (set "PY=py -3.10") else (
+    echo [ERROR] Python 3.10 or 3.11 not found.
+    pause
+    exit /b 1
   )
 )
-:missing
-echo [ERROR] Compatible 64-bit Python 3.10, 3.11 or 3.12 not found.
-goto :fail
-:create
 echo Using %PY%
 %PY% -m venv ".venv"
-if errorlevel 1 goto :fail
-:install
-".venv\Scripts\python.exe" -c "import sys, struct; assert sys.version_info[:2] in ((3,10),(3,11),(3,12)); assert struct.calcsize('P') == 8; print(sys.version)"
 if errorlevel 1 goto :fail
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
 if errorlevel 1 goto :fail
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto :fail
-".venv\Scripts\python.exe" -m pip check
-if errorlevel 1 goto :fail
-".venv\Scripts\python.exe" -c "import tkinter, numpy, pyaudiowpatch, scipy, faster_whisper, ctranslate2, PyInstaller; print('[OK] Imports')"
-if errorlevel 1 goto :fail
 echo [OK] Setup completed.
 pause
 exit /b 0
 :fail
-echo [ERROR] Setup failed. Review the output above.
+echo [ERROR] Setup failed.
 pause
 exit /b 1

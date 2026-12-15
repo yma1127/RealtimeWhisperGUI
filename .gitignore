@@ -1,0 +1,40 @@
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.cache/
+.cache-whisper/
+.huggingface/
+# Local Whisper / CTranslate2 models
+models/
+base/
+small/
+medium/
+large-v3/
+large-v3-turbo/
+kotoba-whisper/
+*.bin
+*.safetensors
+*.pt
+*.onnx
+# Build products
+build/
+dist/
+*.spec
+*.exe
+# Local settings, credentials and recordings
+.env
+.env.*
+*.pem
+*.key
+credentials*.json
+secrets*.json
+*.log
+transcript_*.txt
+*.wav
+*.mp3
+*.m4a
+*.flac

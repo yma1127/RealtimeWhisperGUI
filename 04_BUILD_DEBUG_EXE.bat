@@ -6,7 +6,7 @@ if not exist ".venv\Scripts\python.exe" (
  pause
  exit /b 1
 )
-".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --console --name RealtimeWhisperGUI_Debug --collect-all pyaudiowpatch --collect-all faster_whisper --collect-all ctranslate2 "realtime_whisper_gui.py"
+".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --console --name RealtimeWhisperGUI_Debug --collect-all faster_whisper --collect-all ctranslate2 "realtime_whisper_gui.py"
 if errorlevel 1 (
  echo [ERROR] Debug EXE build failed.
  pause

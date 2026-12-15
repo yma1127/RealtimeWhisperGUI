@@ -1,0 +1,9 @@
+# Preserve distribution bytes, including mixed line endings, on Windows.
+/*.bat -text
+/realtime_whisper_gui.py -text
+/*.txt -text
+/distributions/*.zip binary
+/distributions/MANIFEST.json text eol=lf
+/*.md text eol=lf
+/.gitattributes text eol=lf
+/.gitignore text eol=lf
